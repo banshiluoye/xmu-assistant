@@ -79,6 +79,25 @@ release/*.apk
 # 本地 .git 备份目录（filter-repo 等操作前的临时备份，禁止入库）
 .git-backup-*/
 
+# 本地审查、预览、打包校验与便携工具链产物（避免污染工作区）
+/.review/
+/.preview-data*/
+/.profile-data/
+/.packaging-check-*/
+/.test-data-*/
+/.test-temp-*/
+/.android-tools/
+packaging-check-*.json
+*.trace.txt
+build-output-*.txt
+packaging-output-*.txt
+packaging-std*.txt
+preview-output-*.txt
+probe-output-*.txt
+test-output-*.txt
+android-apk-*.txt
+*.before-*
+
 # OS files
 Thumbs.db
 .DS_Store
