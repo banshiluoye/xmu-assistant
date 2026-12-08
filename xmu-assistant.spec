@@ -110,7 +110,7 @@ a = Analysis(
         # 雷达坐标页的翔安校区预置地点（随包分发，离线可用）
         ('xmu-rollcall-cli/xmu_rollcall/data/xiang_an_coordinates_gcj02.json', 'xmu_rollcall/data'),
     ],
-    hiddenimports=['win32crypt']
+    hiddenimports=(['win32crypt'] if sys.platform == 'win32' else [])
                + collect_submodules('xmu_rollcall', filter=lambda name: not name.startswith('xmu_rollcall.mcp_bridge'))
                + collect_submodules('xmulogin'),
     hookspath=[],
@@ -140,20 +140,62 @@ print(f"[spec] filtered datas: {before_d} -> {after_d} (removed {before_d - afte
 
 pyz = PYZ(a.pure)
 
-exe = EXE(
-    pyz,
-    a.scripts,
-    a.binaries,
-    a.zipfiles,
-    a.datas,
-    [],
-    name='xmu-assistant',
-    debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=False,  # 先不启用 UPX，验证过滤效果；后续装 UPX 后改 True
-    upx_exclude=[],
-    runtime_tmpdir=None,
-    console=False,  # --windowed
-    icon='assets/xmu-assistant.ico',
-)
+if sys.platform == 'darwin':
+    from xmu_rollcall import __version__ as _app_version
+
+    _icns = Path(SPECPATH) / 'assets' / 'xmu-assistant.icns'
+    exe = EXE(
+        pyz,
+        a.scripts,
+        [],
+        exclude_binaries=True,
+        name='XMU-Assistant',
+        debug=False,
+        bootloader_ignore_signals=False,
+        strip=False,
+        upx=False,
+        console=False,
+        icon=str(_icns) if _icns.is_file() else None,
+    )
+    coll = COLLECT(
+        exe,
+        a.binaries,
+        a.zipfiles,
+        a.datas,
+        strip=False,
+        upx=False,
+        upx_exclude=[],
+        name='XMU-Assistant',
+    )
+    app = BUNDLE(
+        coll,
+        name='XMU-Assistant.app',
+        icon=str(_icns) if _icns.is_file() else None,
+        bundle_identifier='com.xmu.assistant',
+        info_plist={
+            'CFBundleDisplayName': '厦大助手',
+            'CFBundleName': 'XMU-Assistant',
+            'CFBundleShortVersionString': _app_version,
+            'CFBundleVersion': _app_version,
+            'NSHighResolutionCapable': True,
+            'LSMinimumSystemVersion': '12.0',
+        },
+    )
+else:
+    exe = EXE(
+        pyz,
+        a.scripts,
+        a.binaries,
+        a.zipfiles,
+        a.datas,
+        [],
+        name='xmu-assistant',
+        debug=False,
+        bootloader_ignore_signals=False,
+        strip=False,
+        upx=False,  # 先不启用 UPX，验证过滤效果；后续装 UPX 后改 True
+        upx_exclude=[],
+        runtime_tmpdir=None,
+        console=False,  # --windowed
+        icon='assets/xmu-assistant.ico',
+    )

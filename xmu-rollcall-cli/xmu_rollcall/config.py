@@ -313,6 +313,11 @@ def save_config(config: dict) -> None:
         try:
             with open(tmp_file, "w", encoding="utf-8") as file:
                 json.dump(snapshot, file, indent=2, ensure_ascii=False)
+            if os.name != "nt":
+                try:
+                    os.chmod(tmp_file, 0o600)
+                except OSError:
+                    pass
             os.replace(tmp_file, CONFIG_FILE)
         except Exception:
             # 失败清理残留 tmp（与 utils.save_session 失败路径对称），异常继续上抛：

@@ -25,7 +25,7 @@ metadata:
 ## 文件与检索
 
 - 学习资料可能来自用户从 QQ 等处自行导入的教材或笔记。用 `list_local_materials(course_id=...)` 查看补充资料，按 `resource_id` 调用 `open_local_material` 获得可读取的 `file_id`；它直接引用原文件，不再复制。移除或位置失效后不能继续使用旧索引，需在助手重新定位。大文件只按需读取，不自动全文解析。
-- 用户要求排查 Windows 助手时，用 `get_monitor_logs(limit=100)` 读取本机监控诊断，按桌面本地时间核对启停、轮询与处理结果。日志缺口只能作为排查线索。Windows 功能更新涉及已有 MCP 能力时，同时核对工具和桌面行为。
+- 用户要求排查桌面助手（Windows / macOS）时，用 `get_monitor_logs(limit=100)` 读取本机监控诊断，按桌面本地时间核对启停、轮询与处理结果。日志缺口只能作为排查线索。桌面端功能更新涉及已有 MCP 能力时，同时核对工具和桌面行为。
 
 - `list_course_materials` 查标题/章节，`download_course_material` 下载并索引选定文件。它不是自动下载全课程的指令。
 - `search_documents` 只覆盖当前账号已下载并索引的文件。查询无结果时查看覆盖范围，补读相关课件；不要把缓存无命中表述为课程没有此内容。

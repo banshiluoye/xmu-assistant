@@ -1,13 +1,14 @@
 """单实例互斥与跨进程「双击唤起」事件：常量与模块级函数。
 
-自 app.py 机械搬出（tray.py / notifications_page.py 同款手法），函数体逐字保留；
-互斥量/命名事件句柄等模块级全局随迁，app.py 经 import 引用，行为不变。
-QTimer 周期监听（install_show_event_watcher/_show_event_tick）一并随迁：
-桌面包本就依赖 Qt，整体搬移保持代码块完整。
+Windows 沿用 Win32 命名互斥量 + 命名事件（避免依赖 PySide6.QtNetwork）；
+macOS / POSIX 使用 fcntl 文件锁 + 配置目录触发文件，同样零额外 Qt 依赖且在
+PyInstaller 打包环境下稳定释放。
 """
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QTimer
@@ -20,6 +21,8 @@ if TYPE_CHECKING:
 SINGLE_INSTANCE_MUTEX_NAME = "xmu_assistant_dashboard_single"
 # 首个实例持有的互斥量句柄（保活到进程结束，避免 GC 提前关闭导致单例失效）
 _single_instance_mutex_handle = None
+# POSIX / macOS 持有的文件锁句柄（进程退出后 OS 自动释放）
+_posix_lock_file = None
 # 跨进程「双击唤起开窗口」命名事件：FindWindow 按标题找窗口的方案在目标实例为
 # --startup、主窗口从未创建/不可见（仅托盘）时够不到，改用命名事件置位通知。
 SHOW_EVENT_NAME = "xmu_assistant_dashboard_show"
@@ -30,12 +33,52 @@ _active_show_timers: list[QTimer] = []
 MAIN_WINDOW_TITLE = "xmu助手"  # 跨版本 FindWindow 兼容标识，不随展示品牌改名
 
 
-def acquire_single_instance() -> bool:
-    """创建命名互斥量。True=本实例是首个（持锁）；False=已有实例在跑。
+def _posix_lock_paths() -> tuple[Path, Path]:
+    from ..config import get_config_dir
 
-    非 Windows 或无 pywin32 时退化为不限制（不阻塞启动）。
-    """
-    global _single_instance_mutex_handle
+    config_dir = get_config_dir()
+    config_dir.mkdir(parents=True, exist_ok=True)
+    return (
+        config_dir / f".{SINGLE_INSTANCE_MUTEX_NAME}.lock",
+        config_dir / f".{SHOW_EVENT_NAME}.trigger",
+    )
+
+
+def _bring_window_to_front(window: "DashboardWindow") -> None:
+    # 从未显示（仅托盘/--startup）→ 显示；最小化 → 恢复正常；再置顶激活
+    if not window.isVisible():
+        window.show()
+    elif window.isMinimized():
+        window.showNormal()
+    if not window.isActiveWindow():
+        window.raise_()
+        window.activateWindow()
+
+
+def acquire_single_instance() -> bool:
+    """创建单实例锁。True=本实例是首个（持锁）；False=已有实例在跑。"""
+    global _single_instance_mutex_handle, _show_event_handle, _posix_lock_file
+    if os.name != "nt":
+        try:
+            import fcntl
+
+            lock_path, trigger_path = _posix_lock_paths()
+            stream = open(lock_path, "a+", encoding="utf-8")
+            try:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                stream.close()
+                return False
+            _posix_lock_file = stream
+            try:
+                if trigger_path.exists():
+                    trigger_path.unlink()
+            except OSError:
+                pass
+            return True
+        except Exception:
+            return True
+
     try:
         import win32event
         import win32api
@@ -56,7 +99,6 @@ def acquire_single_instance() -> bool:
         return False
     _single_instance_mutex_handle = handle  # 持有到进程退出，OS 自动释放
     # 首个实例额外创建命名「显示主窗口」事件：供后续实例双击唤起时跨进程置位。
-    global _show_event_handle
     try:
         _show_event_handle = win32event.CreateEvent(None, True, False, SHOW_EVENT_NAME)
     except Exception:
@@ -66,6 +108,8 @@ def acquire_single_instance() -> bool:
 
 def raise_existing_instance_window() -> None:
     """找到已有实例的主窗口并唤到前台（用户再次双击 exe 时把托盘里的窗口弹出）。"""
+    if os.name != "nt":
+        return
     try:
         import win32gui
         import win32con
@@ -82,12 +126,15 @@ def raise_existing_instance_window() -> None:
 
 
 def activate_existing_instance() -> None:
-    """非首个实例：通知独占实例把主窗口显示到前台。
+    """非首个实例：通知独占实例把主窗口显示到前台。"""
+    if os.name != "nt":
+        try:
+            _, trigger_path = _posix_lock_paths()
+            trigger_path.write_text("show", encoding="utf-8")
+        except Exception:
+            pass
+        return
 
-    优先用命名事件（SetEvent）——FindWindow 按标题找窗口在目标为 --startup、
-    主窗口从未创建/仅托盘时找不到；事件机制与窗口是否显示无关、更可靠。
-    目标不支持事件机制（旧版 exe / 无 pywin32）时降级回标题查找。
-    """
     try:
         import win32event
         import win32api
@@ -107,6 +154,20 @@ def activate_existing_instance() -> None:
 
 def _show_event_tick(window: "DashboardWindow") -> None:
     """事件已置位：把主窗口显示到前台并复位事件（QTimer 周期回调）。"""
+    if os.name != "nt":
+        try:
+            _, trigger_path = _posix_lock_paths()
+            if not trigger_path.exists():
+                return
+            try:
+                trigger_path.unlink()
+            except OSError:
+                pass
+        except Exception:
+            return
+        _bring_window_to_front(window)
+        return
+
     try:
         import win32event
     except ImportError:
@@ -117,28 +178,21 @@ def _show_event_tick(window: "DashboardWindow") -> None:
         win32event.ResetEvent(_show_event_handle)
     except Exception:
         return
-    # 从未显示（仅托盘/--startup）→ 显示；最小化 → 恢复正常；再置顶激活
-    if not window.isVisible():
-        window.show()
-    elif window.isMinimized():
-        window.showNormal()
-    if not window.isActiveWindow():
-        window.raise_()
-        window.activateWindow()
+    _bring_window_to_front(window)
 
 
 def install_show_event_watcher(window: "DashboardWindow") -> None:
-    """独占实例侧：监听「双击唤起」事件并周期检查（覆盖仅托盘常驻场景）。
+    """独占实例侧：监听「双击唤起」事件并周期检查（覆盖仅托盘常驻场景）。"""
+    if os.name == "nt":
+        try:
+            import win32event  # noqa: F401  验证 pywin32 可用
+        except ImportError:
+            return
+        if _show_event_handle is None:
+            return
+    elif _posix_lock_file is None:
+        return
 
-    目标实例即使主窗口从未创建/不可见，也能在收到事件时把窗口显示出来，
-    彻底避免「双击没反应」（旧 FindWindow 方案在窗口未创建时静默失效）。
-    """
-    try:
-        import win32event  # noqa: F401  验证 pywin32 可用
-    except ImportError:
-        return
-    if _show_event_handle is None:
-        return
     timer = QTimer()
     timer.setInterval(500)
     timer.timeout.connect(lambda: _show_event_tick(window))

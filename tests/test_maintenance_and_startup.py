@@ -141,8 +141,9 @@ class StartupRegistryMixinTests(unittest.TestCase):
         ):
             paths = self.mixin._startup_legacy_paths()
         self.assertEqual(len(paths), 2)
+        expected_fragment = str(Path("Microsoft") / "Windows" / "Start Menu" / "Programs" / "Startup")
         for path in paths:
-            self.assertIn("Microsoft\\Windows\\Start Menu\\Programs\\Startup", str(path))
+            self.assertIn(expected_fragment, str(path))
         self.assertTrue(any(path.name == "xmu助手.vbs" for path in paths))
         self.assertTrue(any(path.name == "xmu助手.lnk" for path in paths))
 
@@ -189,10 +190,28 @@ class StartupRegistryMixinTests(unittest.TestCase):
         self.assertFalse(vbs.exists())
 
     def test_non_windows_paths_degrade_silently(self):
-        # 非 Windows：读写注册表的两个入口都必须直接返回，不触碰 winreg
-        with mock.patch("os.name", "posix"):
+        # 非 Windows 且非 macOS：读写开机自启的两个入口都必须直接返回，不触碰 winreg / plist
+        with mock.patch("os.name", "posix"), mock.patch.object(sys, "platform", "linux"):
             self.assertFalse(self.mixin._launch_on_startup_enabled())
             self.mixin._set_launch_on_startup(True)  # 不抛异常即通过
+
+    def test_macos_launch_agent_enable_disable_roundtrip(self):
+        home = Path(self.tmp.name)
+        fake_bin = home / "Applications" / "XMU-Assistant.app" / "Contents" / "MacOS" / "XMU-Assistant"
+        with (
+            mock.patch("os.name", "posix"),
+            mock.patch.object(sys, "platform", "darwin"),
+            mock.patch.object(Path, "home", lambda: home),
+            mock.patch.object(StartupRegistryMixin, "_startup_target_path", return_value=fake_bin),
+        ):
+            self.assertFalse(self.mixin._launch_on_startup_enabled())
+            self.mixin._set_launch_on_startup(True)
+            plist_path = self.mixin._macos_launch_agent_path()
+            self.assertTrue(plist_path.is_file())
+            self.assertTrue(self.mixin._launch_on_startup_enabled())
+            self.mixin._set_launch_on_startup(False)
+            self.assertFalse(plist_path.exists())
+            self.assertFalse(self.mixin._launch_on_startup_enabled())
 
     def test_stale_run_entry_is_repaired_to_saved_preference(self):
         old_command = '"D:/old/xmu助手.exe" --startup'

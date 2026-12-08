@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import sys
 from tempfile import TemporaryDirectory
 import threading
 import uuid
@@ -139,6 +140,12 @@ class CampusService:
         state = "unchecked" if available else ("missing" if account else "no_account")
         if available and verify:
             state = self._verify_saved_session(cookie_path)
+        if self.confirm_submit is None:
+            confirmation_mode = "unavailable"
+        elif sys.platform == "darwin":
+            confirmation_mode = "macos_dialog"
+        else:
+            confirmation_mode = "windows_dialog"
         return {
             "bridge_version": bridge_version,
             "bundled_desktop_version": desktop_version,
@@ -147,7 +154,7 @@ class CampusService:
             "session_state": state,
             "session_verified": {"valid": True, "expired": False}.get(state),
             "formal_submission_enabled": self.confirm_submit is not None,
-            "submission_confirmation": "windows_dialog" if self.confirm_submit is not None else "unavailable",
+            "submission_confirmation": confirmation_mode,
             "workspace_root": str(self.workspace / _token(account))
             if account
             else None,
@@ -158,7 +165,7 @@ class CampusService:
                 "课件和附件",
                 "文档检索与学习答疑",
                 "成绩文件统计",
-                "Windows 监控诊断日志",
+                "桌面端监控诊断日志",
                 "本地成果与平台草稿",
                 "本机确认后正式提交" if self.confirm_submit is not None else "本机提交确认不可用",
             ],

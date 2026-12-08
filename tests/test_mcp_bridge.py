@@ -548,7 +548,9 @@ def test_real_stdio_roundtrip_without_live_account(tmp_path):
                     not value.isError
                     and value.structuredContent["account_selected"] is False
                 )
-                assert value.structuredContent["formal_submission_enabled"] == (sys.platform == "win32")
+                assert value.structuredContent["formal_submission_enabled"] == (
+                    sys.platform in {"win32", "darwin"}
+                )
                 logs = await session.call_tool("get_monitor_logs", {})
                 assert not logs.isError and logs.structuredContent["lines"] == []
                 error = await session.call_tool(
@@ -627,3 +629,60 @@ def test_qiniu_large_file_is_split_and_streams_exact_block_ranges(tmp_path, monk
     assert requests[1][0].endswith("/mkblk/70001")
     assert all("SCHOOL_SECRET" not in str(headers) for _, _, headers in requests)
     assert progress == sorted(progress)
+
+
+def test_macos_confirmation_and_platform_selector(monkeypatch):
+    from xmu_rollcall.mcp_bridge import confirmation
+
+    sample_plan = {
+        "course_id": "101",
+        "course_name": '计算机网络 "实验"',
+        "activity_id": "202",
+        "title": "实验 1",
+        "plan_id": "abcdef1234567890",
+        "content_html": "",
+        "files": [{"name": "report.pdf"}],
+        "existing": [],
+        "removed_existing_files": [],
+    }
+    captured = []
+
+    def fake_run(cmd, **kwargs):
+        captured.append(cmd)
+        return SimpleNamespace(returncode=0, stdout="确认提交\n", stderr="")
+
+    monkeypatch.setattr(confirmation.subprocess, "run", fake_run)
+    assert confirmation.confirm_on_macos(sample_plan) is True
+    assert captured[0][0] == "/usr/bin/osascript"
+    assert "--" in captured[0]
+    assert '计算机网络 "实验"' in captured[0][-2]
+
+    monkeypatch.setattr(
+        confirmation.subprocess,
+        "run",
+        lambda cmd, **kwargs: SimpleNamespace(returncode=1, stdout="", stderr="User canceled"),
+    )
+    assert confirmation.confirm_on_macos(sample_plan) is False
+    assert confirmation.get_platform_confirmer("win32") is confirmation.confirm_on_windows
+    assert confirmation.get_platform_confirmer("darwin") is confirmation.confirm_on_macos
+    assert confirmation.get_platform_confirmer("linux") is None
+
+
+def test_render_client_config_outputs_universal_formats():
+    from xmu_rollcall.mcp_bridge.server import render_client_config
+
+    generic = json.loads(render_client_config("json"))
+    assert "xmu-study" in generic["mcpServers"]
+    assert "command" in generic["mcpServers"]["xmu-study"]
+    assert isinstance(generic["mcpServers"]["xmu-study"]["args"], list)
+
+    dsh = json.loads(render_client_config("dsh", draft_only=True))
+    assert "cwd" in dsh["mcpServers"]["xmu-study"]
+    assert "--draft-only" in dsh["mcpServers"]["xmu-study"]["args"]
+
+    toml_text = render_client_config("toml")
+    assert "[mcp_servers.xmu-study]" in toml_text
+    assert "tool_timeout_sec = 600" in toml_text
+
+    all_text = render_client_config("all")
+    assert "豆包 Work" in all_text and "dsh" in all_text and "Codex" in all_text

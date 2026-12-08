@@ -108,15 +108,21 @@ class SecretsFallbackTests(unittest.TestCase):
 
         from xmu_rollcall import secrets as secrets_mod
 
-        with mock.patch.object(secrets_mod, "_win32crypt", None),                 mock.patch.object(secrets_mod, "_win32crypt_error", "ImportError('fixture')"),                 mock.patch.object(secrets_mod, "_warned_unavailable", True):
+        with (
+            mock.patch("os.name", "nt"),
+            mock.patch.object(secrets_mod, "_win32crypt", None),
+            mock.patch.object(secrets_mod, "_win32crypt_error", "ImportError('fixture')"),
+            mock.patch.object(secrets_mod, "_warned_unavailable", True),
+        ):
             with self.assertRaises(RuntimeError):
                 secrets_mod.protect("secret")
 
     def test_protect_is_idempotent_on_encrypted_value(self):
         from xmu_rollcall import secrets as secrets_mod
 
-        # 已带 dpapi: 前缀的密文不再重复加密（防止二次写入损坏）
+        # 已带 dpapi:/keychain: 前缀的密文不再重复加密（防止二次写入损坏）
         self.assertEqual(secrets_mod.protect("dpapi:abc"), "dpapi:abc")
+        self.assertEqual(secrets_mod.protect("keychain:0123456789abcdef"), "keychain:0123456789abcdef")
 
 
 class EndpointMemoryTests(unittest.TestCase):

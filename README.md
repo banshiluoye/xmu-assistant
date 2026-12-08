@@ -69,26 +69,42 @@
 | 平台 | 发布文件 | 使用方式 |
 | --- | --- | --- |
 | Windows | [1.10.3 EXE](https://github.com/banshiluoye/xmu-assistant/releases/download/v1.10.3/XMU-Assistant-1.10.3.exe) | 从托盘退出旧版，再运行新文件 |
+| macOS（Apple Silicon · **Beta**） | [Releases · macOS arm64 Beta](https://github.com/banshiluoye/xmu-assistant/releases) | 拖入「应用程序」后执行下方放行命令（见 macOS Beta 说明） |
 | Android | [1.10.3 APK](https://github.com/banshiluoye/xmu-assistant/releases/download/v1.10.3/XMU-Assistant-Android-1.10.3.apk) | Android 8.0 及以上，兼容同签名旧版覆盖安装 |
-| AI 扩展（Windows） | [MCP 1.10.3](https://github.com/banshiluoye/xmu-assistant/releases/download/v1.10.3/XMU-Study-MCP-1.10.3-Windows.zip) | 解压后在 AI 客户端注册本地 STDIO 服务 |
+| AI 扩展（Windows / macOS arm64 Beta） | [Windows MCP 1.10.3](https://github.com/banshiluoye/xmu-assistant/releases/download/v1.10.3/XMU-Study-MCP-1.10.3-Windows.zip) · [Releases（含 macOS Beta）](https://github.com/banshiluoye/xmu-assistant/releases) | 解压后运行一键配置脚本或导入 `MCP通用配置.json` |
 | 学习 Skill | [Skill 1.10.3](https://github.com/banshiluoye/xmu-assistant/releases/download/v1.10.3/xmu-study-assistant-skill-1.10.3.zip) | 解压后把 `xmu-study-assistant` 放入支持 Agent Skills 的客户端技能目录 |
 
-双端首次用自己的校园账号登录。发布文件的 SHA-256 见 Release 中的 `SHA256SUMS.txt`，可用 PowerShell 的 `Get-FileHash` 核对。安卓沿用历史版本的调试签名用于覆盖更新，请以本仓库的发布文件与校验值核实来源。macOS 和 iOS 暂缓。
+首次使用请用自己的校园账号登录。发布文件的 SHA-256 见对应 Release 中的 `SHA256SUMS*.txt`，可用 PowerShell 的 `Get-FileHash` 或 macOS 的 `shasum -a 256` 核对。安卓沿用历史版本的调试签名用于覆盖更新，请以本仓库的发布文件与校验值核实来源。iOS 暂缓。
 
-### 安装 MCP 和 Skill
+### macOS（Apple Silicon / arm64）Beta 说明
 
-1. 在 Windows 助手登录。MCP 复用当前桌面会话，读取本机监控诊断无需校园登录。
-2. 在 Codex 中使用时，解压 AI 扩展 ZIP，运行 `安装到Codex.ps1`，然后重载 MCP 或重启客户端。也可把本仓库链接交给具备本地工具和下载权限的 AI 客户端，请它按本节指导安装。
-3. 其他支持本地 STDIO 的客户端可把 `xmu-study-mcp-1.10.3.exe` 的绝对路径设为命令，参数留空。支持 Agent Skills 的客户端可以额外安装 Skill。
-4. 用「列出我未过期的学习待办」验证。云端 AI 客户端会把选定的课程内容交给所用模型服务，按需指定课程和文件。
+> **长期 Beta 提示**：由于维护者没有 MacBook 真机，macOS 版（仅支持 Apple Silicon M 系列芯片 `arm64`，含桌面端 `.dmg` 与独立 MCP）完全由 GitHub Actions 云端 `macos-14` 构建并通过自动化测试，**可能很长一段时间都会保持 Beta 状态**。欢迎 Mac 同学实测并在 Issue 反馈。
 
-[详细配置与权限说明](ai-integration/README.md) · [查看学习 Skill](ai-integration/skills/xmu-study-assistant/SKILL.md)
+- **首次打开放行命令**：因未购买 Apple Developer 开发者公证，将 `XMU-Assistant.app` 拖入「应用程序」后如提示“无法验证开发者 / 已损坏”，在「终端」执行下面一行命令即可放行：
+  ```bash
+  xattr -cr /Applications/XMU-Assistant.app
+  ```
+- **凭据加密**：macOS 版默认对接 **系统钥匙串（Keychain）** 加密保存账号密码与会话（与 Windows DPAPI 同级）；未签名版本首次读写或更新后系统可能提示授权访问钥匙串，按需允许即可。若钥匙串不可用，会自动降级为仅当前用户可读写的 `0600` 私有文件。
+
+### 安装 MCP 和 Skill（支持豆包 Work / Kimi / dsh / Codex 等主流客户端）
+
+1. 先在桌面助手（Windows 或 macOS Beta）登录。MCP 复用当前桌面会话，读取本机监控诊断无需校园登录。
+2. 解压对应平台的 AI 扩展 ZIP，在解压目录运行一键配置脚本（也会自动安装 `xmu-study-assistant` 学习 Skill）：
+   - **Windows（PowerShell）**：`.\配置AI客户端.ps1`（Codex 也可继续用 `.\安装到Codex.ps1`）
+   - **macOS（Apple Silicon Beta）**：`xattr -cr . && chmod +x ./install-mcp.sh && ./install-mcp.sh`
+3. 接入各类 AI 客户端：
+   - **豆包 Work / Kimi 桌面端 / Cherry Studio / Trae / Windsurf / Cline / Antigravity 等**：在客户端的 MCP 设置中新增本地 **STDIO** 服务，直接粘贴脚本生成的 `MCP通用配置.json`（或填入可执行文件绝对路径，参数留空）。
+   - **Kimi CLI / dsh / Codex / Claude Desktop / Cursor**：可用脚本 `-Client kimi|dsh|codex|claude|cursor|all`（macOS 用 `--client ...`）自动写入并备份原配置，或直接运行可执行文件 `xmu-study-mcp --print-config all` 复制配置片段。
+   - **不支持 Skill 的客户端**也可直接使用内置 `study_assistant` Prompt 与 `xmu://guide` Resource。
+4. 重载 MCP 或重启客户端后，用「列出我未过期的学习待办」验证。云端 AI 客户端会把选定的课程内容交给所用模型服务，按需指定课程和文件。
+
+[详细配置与多客户端接入说明](ai-integration/README.md) · [查看学习 Skill](ai-integration/skills/xmu-study-assistant/SKILL.md)
 
 ## 技术栈与源码
 
 | 模块 | 技术栈 | 代码 |
 | --- | --- | --- |
-| Windows 桌面 | Python、PySide6 / Qt Widgets、Requests、Windows DPAPI、PyInstaller | [桌面界面](xmu-rollcall-cli/xmu_rollcall/desktop_qt) |
+| 桌面端（Windows / macOS Beta） | Python、PySide6 / Qt Widgets、Requests、Windows DPAPI / macOS Keychain、PyInstaller | [桌面界面](xmu-rollcall-cli/xmu_rollcall/desktop_qt) |
 | Android | Kotlin、Jetpack Compose / Material 3、协程、OkHttp、Foreground Service、WorkManager、Gradle | [Android 源码](android/app) |
 | AI 与文档 | MCP Python SDK（STDIO）、Agent Skills、pypdf、本地资料索引与按账号隔离的工作目录 | [MCP 服务](xmu-rollcall-cli/xmu_rollcall/mcp_bridge) · [AI 扩展](ai-integration) |
 | 回归验证 | pytest、Compose UI 测试、Robolectric、Android Lint | [Python 测试](tests) · [Android 测试](android/app/src/test) |
@@ -106,6 +122,7 @@ MCP 按需启动，桌面应用无需为 AI 接入增加常驻轮询。大课件
 ### 从源码构建
 
 - **Windows** · 建立 Python 虚拟环境，安装 `requirements-ci.txt` 和 PyInstaller，执行 `python -m PyInstaller --noconfirm xmu-assistant.spec`。
+- **macOS（Apple Silicon Beta）** · 在 Apple Silicon Mac（或 GitHub Actions `macos-14`）安装 `xmu-rollcall-cli/requirements.txt`、`ai-integration/requirements.txt` 与 PyInstaller，执行 `bash scripts/build_macos_arm64.sh`，将同时产出 `.dmg` 与 macOS MCP `.zip`。
 - **Android** · 使用 JDK 17 与 Android SDK 35，在 `android` 目录执行 `gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`，或用 `bash gradlew` 执行相同任务。自行签名的 APK 只能覆盖同签名应用。
 - **MCP** · 安装 `ai-integration/requirements.txt`，把 `xmu-rollcall-cli` 加入 Python 搜索路径后运行 `python -m xmu_rollcall.mcp_bridge`。独立运行包可用 `python -m PyInstaller --noconfirm scripts/xmu-mcp.spec` 构建。
 

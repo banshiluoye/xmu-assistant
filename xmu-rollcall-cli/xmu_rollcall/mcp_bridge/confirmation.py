@@ -1,5 +1,10 @@
-"""A Windows confirmation owned by the MCP process, independent of the AI client."""
+"""A local OS confirmation owned by the MCP process, independent of the AI client."""
 import ctypes
+import subprocess
+import sys
+
+
+CONFIRMATION_TITLE = "厦大助手 · 确认正式提交"
 
 
 def _label(value, limit=120):
@@ -7,7 +12,7 @@ def _label(value, limit=120):
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def confirm_on_windows(plan):
+def _format_confirmation_message(plan, *, confirm_button="确定"):
     course = _label(plan.get("course_name") or plan["course_id"])
     title = _label(plan.get("title") or plan["activity_id"])
     lines = [
@@ -27,8 +32,12 @@ def confirm_on_windows(plan):
         lines.extend(f"  {_label(item['name'], 72)}" for item in files[:4])
         if len(files) > 4:
             lines.append("  其余文件见 AI 展示的提交预览。")
-    lines.append("\n请与 AI 展示的完整预览核对，点「确定」正式提交。")
+    lines.append(f"\n请与 AI 展示的完整预览核对，点「{confirm_button}」正式提交。")
+    return "\n".join(lines)
 
+
+def confirm_on_windows(plan):
+    message = _format_confirmation_message(plan, confirm_button="确定")
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     message_box = user32.MessageBoxW
     message_box.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint)
@@ -39,6 +48,40 @@ def confirm_on_windows(plan):
     foreground = 0x10000
     topmost = 0x40000
     return message_box(
-        None, "\n".join(lines), "厦大助手 · 确认正式提交",
+        None, message, CONFIRMATION_TITLE,
         ok_cancel | warning_icon | default_cancel | foreground | topmost,
     ) == 1
+
+
+_MACOS_DIALOG_SCRIPT = """on run argv
+    set msg to item 1 of argv
+    set dlgTitle to item 2 of argv
+    set btn to button returned of (display dialog msg with title dlgTitle buttons {"取消", "确认提交"} default button "取消" cancel button "取消" with icon caution)
+    return btn
+end run"""
+
+
+def confirm_on_macos(plan):
+    message = _format_confirmation_message(plan, confirm_button="确认提交")
+    try:
+        result = subprocess.run(
+            ["/usr/bin/osascript", "-e", _MACOS_DIALOG_SCRIPT, "--", message, CONFIRMATION_TITLE],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=300,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0 and result.stdout.strip() == "确认提交"
+
+
+def get_platform_confirmer(platform=None):
+    target = sys.platform if platform is None else platform
+    if target == "win32":
+        return confirm_on_windows
+    if target == "darwin":
+        return confirm_on_macos
+    return None

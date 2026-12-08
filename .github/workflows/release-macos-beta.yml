@@ -1,0 +1,101 @@
+name: Build & Release macOS arm64 Beta
+
+on:
+  push:
+    tags:
+      - 'v*-macos-beta*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '可选：发布为 GitHub Pre-release 的标签名（如 v1.10.3-macos-beta.1）'
+        required: false
+        default: ''
+      publish_release:
+        description: '是否同步创建/更新 GitHub Pre-release（Beta）'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos-arm64-beta:
+    runs-on: macos-14
+    timeout-minutes: 30
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONPATH: ${{ github.workspace }}/xmu-rollcall-cli
+      XMU_ROLLCALL_CONFIG_DIR: ${{ github.workspace }}/build/ci-profile-macos
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            xmu-rollcall-cli/requirements.txt
+            ai-integration/requirements.txt
+
+      - name: Install build and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r xmu-rollcall-cli/requirements.txt -r ai-integration/requirements.txt pyinstaller pytest ruff
+
+      - name: Verify tests on macOS arm64
+        run: |
+          python -m ruff check xmu-rollcall-cli tests scripts
+          python -m pytest tests -q
+
+      - name: Build macOS arm64 Beta Desktop DMG & MCP ZIP
+        run: bash scripts/build_macos_arm64.sh
+
+      - name: Upload macOS arm64 Beta artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: xmu-assistant-macos-arm64-beta
+          path: dist/macos-beta/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Pre-release (Beta)
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.release_tag != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.release_tag }}
+        run: |
+          cat <<'EOF' > dist/macos-beta/RELEASE_NOTES.md
+          ## 厦大助手 macOS（Apple Silicon / arm64）Beta 测试版
+
+          > **长期 Beta 说明**：由于维护者没有 MacBook 真机，macOS 版本完全由 GitHub Actions 云端 `macos-14` 构建并通过自动化测试，**可能很长一段时间都会保持 Beta 状态**。欢迎使用 Apple Silicon（M1～M4）Mac 的同学下载实测并反馈问题。
+
+          ### 包含文件
+          - `XMU-Assistant-*-macOS-arm64-beta.dmg`：桌面客户端（`.app` 拖入「应用程序」）
+          - `XMU-Study-MCP-*-macOS-arm64-beta.zip`：独立 STDIO MCP + 学习 Skill + 通用多 Agent 一键配置脚本 `install-mcp.sh`（支持豆包 Work、Kimi、dsh、Codex、Claude Desktop、Cursor 等）
+          - `SHA256SUMS-macOS-arm64-beta.txt`：文件校验值
+
+          ### 首次打开放行命令（未经过 Apple 开发者公证）
+          将 `XMU-Assistant.app` 拖入「应用程序」后，如提示“无法验证开发者 / 已损坏”，在「终端」执行以下一行命令即可放行：
+          ```bash
+          xattr -cr /Applications/XMU-Assistant.app
+          ```
+          MCP 运行包解压后，在解压目录执行：
+          ```bash
+          xattr -cr . && chmod +x ./install-mcp.sh && ./install-mcp.sh
+          ```
+
+          ### 凭据存储说明
+          本版本默认对接 **macOS 系统钥匙串（Keychain）**加密保存账号密码与会话；由于应用未签名，首次读写或更新版本后系统可能提示授权访问钥匙串，按需允许即可。若在特殊环境下钥匙串不可用，会自动降级为仅当前用户可读写的 `0600` 私有文件。
+          EOF
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" dist/macos-beta/*.dmg dist/macos-beta/*.zip dist/macos-beta/SHA256SUMS*.txt --clobber
+            gh release edit "$TAG_NAME" --prerelease --notes-file dist/macos-beta/RELEASE_NOTES.md
+          else
+            gh release create "$TAG_NAME" \
+              dist/macos-beta/*.dmg \
+              dist/macos-beta/*.zip \
+              dist/macos-beta/SHA256SUMS*.txt \
+              --prerelease \
+              --title "XMU Assistant $TAG_NAME (macOS arm64 Beta)" \
+              --notes-file dist/macos-beta/RELEASE_NOTES.md
+          fi

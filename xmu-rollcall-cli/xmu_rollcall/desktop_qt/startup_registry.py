@@ -1,18 +1,20 @@
-"""开机自启的 Windows 注册表逻辑：常量与 _startup_* 方法集合。
+"""开机自启逻辑：Windows 注册表与 macOS LaunchAgent。
 
-自 app.py 机械搬出（tray.py / notifications_page.py 同款手法），方法体逐字保留；
-常量仅被本组方法使用，随迁。DashboardWindow 经 StartupRegistryMixin 引用，
-行为不变。
+Windows 沿用 HKCU Run 注册表项与旧 Startup 快捷方式清理；
+macOS 写入用户级 ~/Library/LaunchAgents/com.xmu.assistant.plist；
+其余非支持平台静默降级为无操作。
 """
 
 from __future__ import annotations
 
 import os
+import plistlib
 import sys
 from pathlib import Path
 
 STARTUP_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 STARTUP_VALUE_NAME = "xmu助手"
+MACOS_LAUNCH_AGENT_LABEL = "com.xmu.assistant"
 
 
 class StartupRegistryMixin:
@@ -29,6 +31,9 @@ class StartupRegistryMixin:
         )
         return (startup_dir / "xmu助手.vbs", startup_dir / "xmu助手.lnk")
 
+    def _macos_launch_agent_path(self) -> Path:
+        return Path.home() / "Library" / "LaunchAgents" / f"{MACOS_LAUNCH_AGENT_LABEL}.plist"
+
     def _startup_target_path(self) -> Path:
         if getattr(sys, "frozen", False):
             return Path(sys.executable)
@@ -40,29 +45,45 @@ class StartupRegistryMixin:
     def _startup_command(self) -> str:
         return f'"{self._startup_target_path()}" --startup'
 
+    def _startup_program_arguments(self) -> list[str]:
+        return [str(self._startup_target_path()), "--startup"]
+
     def _cleanup_legacy_startup_entries(self):
         for path in self._startup_legacy_paths():
             if path.exists():
                 path.unlink()
 
     def _startup_registered_command(self) -> str | None:
-        if os.name != "nt":
+        if os.name == "nt":
+            # winreg 仅 Windows 可用：延迟导入，避免非 Windows 平台 import 本模块即崩溃
+            import winreg
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, STARTUP_RUN_KEY, 0, winreg.KEY_READ) as key:
+                    command, _value_type = winreg.QueryValueEx(key, STARTUP_VALUE_NAME)
+                return str(command).strip()
+            except FileNotFoundError:
+                return None
+        if sys.platform == "darwin":
+            plist_path = self._macos_launch_agent_path()
+            if not plist_path.is_file():
+                return None
+            try:
+                with open(plist_path, "rb") as file:
+                    payload = plistlib.load(file)
+                args = payload.get("ProgramArguments")
+                if isinstance(args, list) and len(args) >= 2 and args[1] == "--startup":
+                    return f'"{args[0]}" --startup'
+            except Exception:
+                return None
             return None
-        # winreg 仅 Windows 可用：延迟导入，避免非 Windows 平台 import 本模块即崩溃
-        import winreg
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, STARTUP_RUN_KEY, 0, winreg.KEY_READ) as key:
-                command, _value_type = winreg.QueryValueEx(key, STARTUP_VALUE_NAME)
-            return str(command).strip()
-        except FileNotFoundError:
-            return None
+        return None
 
     def _launch_on_startup_enabled(self) -> bool:
         registered = self._startup_registered_command()
         return registered is not None and registered == self._startup_command()
 
     def _reconcile_startup_registration(self, preferred_enabled: bool) -> bool:
-        """清理或更新仍指向旧程序路径的 Run 项，返回最终开机自启状态。"""
+        """清理或更新仍指向旧程序路径的开机自启项，返回最终开机自启状态。"""
         registered = self._startup_registered_command()
         if registered is None:
             return False
@@ -72,15 +93,32 @@ class StartupRegistryMixin:
         return preferred_enabled
 
     def _set_launch_on_startup(self, enabled: bool):
-        if os.name != "nt":
+        if os.name == "nt":
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, STARTUP_RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+                if enabled:
+                    winreg.SetValueEx(key, STARTUP_VALUE_NAME, 0, winreg.REG_SZ, self._startup_command())
+                else:
+                    try:
+                        winreg.DeleteValue(key, STARTUP_VALUE_NAME)
+                    except FileNotFoundError:
+                        pass
+            self._cleanup_legacy_startup_entries()
             return
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, STARTUP_RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+        if sys.platform == "darwin":
+            plist_path = self._macos_launch_agent_path()
             if enabled:
-                winreg.SetValueEx(key, STARTUP_VALUE_NAME, 0, winreg.REG_SZ, self._startup_command())
+                plist_path.parent.mkdir(parents=True, exist_ok=True)
+                payload = {
+                    "Label": MACOS_LAUNCH_AGENT_LABEL,
+                    "ProgramArguments": self._startup_program_arguments(),
+                    "RunAtLoad": True,
+                    "KeepAlive": False,
+                }
+                with open(plist_path, "wb") as file:
+                    plistlib.dump(payload, file)
             else:
                 try:
-                    winreg.DeleteValue(key, STARTUP_VALUE_NAME)
+                    plist_path.unlink()
                 except FileNotFoundError:
                     pass
-        self._cleanup_legacy_startup_entries()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -2278,7 +2279,13 @@ class DashboardWindow(
 
     def _open_path(self, path: str | Path):
         try:
-            os.startfile(str(path))
+            target = str(path)
+            if sys.platform == "win32":
+                os.startfile(target)
+            elif sys.platform == "darwin":
+                subprocess.Popen(["/usr/bin/open", target])
+            else:
+                subprocess.Popen(["xdg-open", target])
         except Exception as exc:
             self.log(f"打开路径失败：{exc}")
             QMessageBox.warning(self, "打开失败", "无法打开该目录，请检查路径是否存在。")
@@ -2549,12 +2556,13 @@ def main():
     threading.Thread(target=_background_disk_cleanup, daemon=True).start()
     # 任务栏/托盘归属：不设置 AppUserModelID 时 Windows 按引擎分组，
     # 任务栏显示默认图标而非应用 logo（用户可见的图标错乱根因）。
-    try:
-        import ctypes
+    if sys.platform == "win32":
+        try:
+            import ctypes
 
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("democard.xmu.assistant")
-    except Exception:
-        pass
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("democard.xmu.assistant")
+        except Exception:
+            pass
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     # 读取持久化的主题模式（与 Android 端对齐：system / light / dark）

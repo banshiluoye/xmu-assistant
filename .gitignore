@@ -97,6 +97,7 @@ probe-output-*.txt
 test-output-*.txt
 android-apk-*.txt
 *.before-*
+/assets/xmu-assistant.icns
 
 # OS files
 Thumbs.db

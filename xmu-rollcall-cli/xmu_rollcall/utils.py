@@ -471,6 +471,11 @@ def save_session(sess: requests.Session, path: str, *, strict: bool = False):
             # 下次自动恢复必败且无提示；与 config.py 的写盘姿势保持一致。
             with open(tmp_path, "w", encoding="utf-8") as file:
                 file.write(protected)
+            if os.name != "nt":
+                try:
+                    os.chmod(tmp_path, 0o600)
+                except OSError:
+                    pass
             os.replace(tmp_path, path)
         except Exception as exc:
             # 失败清理残留 tmp，避免下次误判；不能静默吞掉：
@@ -494,8 +499,8 @@ def load_session(sess: requests.Session, path: str):
     try:
         with open(path, "r", encoding="utf-8") as file:
             raw = file.read()
-        # 兼容旧明文：无 dpapi: 前缀直接按 JSON 解析；有前缀先解密
-        plaintext = secrets.unprotect(raw) if raw.startswith(secrets.DPAPI_PREFIX) else raw
+        # 兼容旧明文：无密文前缀直接按 JSON 解析；有 dpapi:/keychain: 前缀先解密
+        plaintext = secrets.unprotect(raw) if secrets.is_protected(raw) else raw
         cookie_payload = json.loads(plaintext)
         # 完整解析成功后才替换现有 jar，损坏缓存不得留下半恢复的会话。
         restored = _cookiejar_from_cache(cookie_payload)

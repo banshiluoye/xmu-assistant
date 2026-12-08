@@ -84,7 +84,7 @@ def stylesheet(theme_mode: str = "light") -> str:
     def arrow(direction, state="normal"):
         return app_asset_path(f"ui_indicators/{direction}-{mode}-{state}.png").as_posix()
     return f"""
-    * {{ font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif; font-size: 13px; }}
+    * {{ font-family: "Microsoft YaHei UI", "PingFang SC", "-apple-system", "Segoe UI", sans-serif; font-size: 13px; }}
     QMainWindow, QWidget#Root {{ background: {t["root"]}; color: {t["text"]}; }}
     QDialog, QMessageBox {{ background: {t["surface"]}; color: {t["text"]}; }}
     QLabel {{ color: {t["text"]}; background: transparent; }}

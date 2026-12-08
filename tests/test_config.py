@@ -226,7 +226,7 @@ class SecretsProtectionTests(unittest.TestCase):
     """DPAPI 加密往返：仅 Windows 平台真实加解密；非 Windows 跳过。"""
 
     def setUp(self):
-        if not secrets.is_supported():
+        if os.name != "nt":
             self.skipTest("DPAPI only available on Windows")
 
     def test_protect_unprotect_roundtrip(self):
@@ -284,7 +284,7 @@ class ConfigEncryptionTests(unittest.TestCase):
     """config.json 与 cookie 文件的加密落盘往返（仅 Windows）。"""
 
     def setUp(self):
-        if not secrets.is_supported():
+        if os.name != "nt":
             self.skipTest("DPAPI only available on Windows")
         from xmu_rollcall import config
         self._tmpdir = tempfile.mkdtemp(prefix="xmu_config_test_")
@@ -361,7 +361,7 @@ class SessionCookieEncryptionTests(unittest.TestCase):
     """cookie 文件加密往返（仅 Windows）。"""
 
     def setUp(self):
-        if not secrets.is_supported():
+        if os.name != "nt":
             self.skipTest("DPAPI only available on Windows")
         from xmu_rollcall import utils
         import requests
@@ -387,6 +387,74 @@ class SessionCookieEncryptionTests(unittest.TestCase):
         loaded = self.requests.Session()
         self.assertTrue(utils.load_session(loaded, self._path))
         self.assertEqual(loaded.cookies.get("session"), "cookie-value-123")
+
+
+class MacOSKeychainSecretsTests(unittest.TestCase):
+    """macOS 钥匙串凭据存储（方案 1）的跨平台单元测试（使用桩 /usr/bin/security）。"""
+
+    def test_macos_keychain_roundtrip_passes_secret_via_stdin_and_caches(self):
+        from unittest import mock
+
+        store: dict[tuple[str, str], str] = {}
+        invocations = []
+
+        def fake_run(cmd, *, input=None, **kwargs):
+            invocations.append((list(cmd), input))
+            if cmd == ["/usr/bin/security", "-i"]:
+                self.assertIsNotNone(input)
+                import re as _re
+                match = _re.search(
+                    r'add-generic-password -U -s "([^"]+)" -a "([^"]+)" -w "([^"]+)"',
+                    input,
+                )
+                self.assertIsNotNone(match)
+                store[(match.group(1), match.group(2))] = match.group(3)
+                return mock.Mock(returncode=0, stdout="", stderr="")
+            if len(cmd) >= 7 and cmd[:2] == ["/usr/bin/security", "find-generic-password"]:
+                svc = cmd[cmd.index("-s") + 1]
+                acct = cmd[cmd.index("-a") + 1]
+                if (svc, acct) in store:
+                    return mock.Mock(returncode=0, stdout=store[(svc, acct)] + "\n", stderr="")
+                return mock.Mock(returncode=44, stdout="", stderr="SecKeychainSearchCopyNext: not found")
+            raise AssertionError(f"unexpected security call: {cmd}")
+
+        with (
+            mock.patch("os.name", "posix"),
+            mock.patch.object(secrets.sys, "platform", "darwin"),
+            mock.patch.object(secrets.subprocess, "run", side_effect=fake_run),
+            mock.patch.dict(secrets._keychain_slot_to_plain, {}, clear=True),
+            mock.patch.dict(secrets._keychain_plain_to_slot, {}, clear=True),
+        ):
+            token = secrets.protect("统一身份认证密码p@ss!")
+            self.assertTrue(token.startswith(secrets.KEYCHAIN_PREFIX))
+            self.assertTrue(secrets.is_protected(token))
+            self.assertEqual(invocations[0][0], ["/usr/bin/security", "-i"])
+            self.assertEqual(secrets.protect(token), token)
+            secrets._keychain_slot_to_plain.clear()
+            secrets._keychain_plain_to_slot.clear()
+            self.assertEqual(secrets.unprotect(token), "统一身份认证密码p@ss!")
+
+    def test_macos_keychain_unavailable_warns_once_and_falls_back(self):
+        from unittest import mock
+
+        warnings = []
+        failed = mock.Mock(returncode=36, stdout="", stderr="User interaction is not allowed.")
+        with (
+            mock.patch("os.name", "posix"),
+            mock.patch.object(secrets.sys, "platform", "darwin"),
+            mock.patch.object(secrets.subprocess, "run", return_value=failed),
+            mock.patch.object(secrets, "_warned_keychain_unavailable", False),
+            mock.patch.object(secrets, "_warn", side_effect=warnings.append),
+            mock.patch.dict(secrets._keychain_slot_to_plain, {}, clear=True),
+            mock.patch.dict(secrets._keychain_plain_to_slot, {}, clear=True),
+        ):
+            self.assertEqual(secrets.protect("pw-1"), "pw-1")
+            self.assertEqual(secrets.protect("pw-2"), "pw-2")
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("macOS 钥匙串不可用", warnings[0])
+
+    def test_keychain_literal_password_prefix_not_misread_as_slot(self):
+        self.assertEqual(secrets.unprotect("keychain:not-hex-slot!"), "keychain:not-hex-slot!")
 
 
 class SessionCloneIsolationTests(unittest.TestCase):

@@ -18,7 +18,7 @@
 
 1. 用 `prepare_submission` 生成本地预览。核对课程、作业、正文、文件名和保留或移除的附件。省略 `content_html` 保留原正文，传空字符串清空，默认保留原附件。只添加已登记的成果文件。
    - 用户明确要求仅交正文时，传正文、`file_ids=[]` 和 `keep_existing=false`。在预览里确认用户附件数为 0，并列出会移除的旧附件。平台可能生成正文预览，单独报告回执的 `platform_text_preview_count`，不要当作用户上传的附件。
-2. 向用户展示最终内容或其可打开的本地文件、实际验证结果、课程、作业、附件和是否更新已有记录。给出这些信息后再调用工具。此时无需再发一条聊天确认，`commit_submission(plan_id, mode="submit")` 会直接打开 Windows 确认窗口。提醒用户核对后自行确认。AI 不得代按或自动点击。
+2. 向用户展示最终内容或其可打开的本地文件、实际验证结果、课程、作业、附件和是否更新已有记录。给出这些信息后再调用工具。此时无需再发一条聊天确认，`commit_submission(plan_id, mode="submit")` 会直接打开本机桌面确认窗口（Windows / macOS）。提醒用户核对后自行确认。AI 不得代按或自动点击。
 3. `get_status` 如果明确表示正式提交不可用，停在本地预览并说明原因。用户取消时也停在本地。用户只要求平台草稿时才直接用 `commit_submission(plan_id, mode="draft")`。后来要正式交付时，基于现有草稿重新生成计划，已在平台的附件通过保留选项沿用。
 4. 收到 `confirmed` 且回执模式为 `submit` 才报告正式交付成功。收到 `failed_before_submit` 时说明正式请求尚未开始，可能有临时上传的文件。调用超时或结果待核实时先用 `get_submission_status(plan_id)`，按需用 `get_assignment` 查看现状。即使允许重新准备，也要先核实平台状态，避免重复交付。
 
