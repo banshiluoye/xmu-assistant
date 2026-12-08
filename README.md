@@ -78,7 +78,7 @@
 
 ### macOS（Apple Silicon / arm64）Beta 说明
 
-> **长期 Beta 提示**：由于维护者没有 MacBook 真机，macOS 版（仅支持 Apple Silicon M 系列芯片 `arm64`，含桌面端 `.dmg` 与独立 MCP）完全由 GitHub Actions 云端 `macos-14` 构建并通过自动化测试，**可能很长一段时间都会保持 Beta 状态**。欢迎 Mac 同学实测并在 Issue 反馈。
+> **长期 Beta 提示**：由于维护者没有 MacBook 真机，macOS 版（仅支持 Apple Silicon M 系列芯片 `arm64`，含桌面端 `.dmg` 与独立 MCP）完全由 GitHub Actions 云端 Apple Silicon 构建机自动构建并通过自动化测试，**可能很长一段时间都会保持 Beta 状态**。欢迎 Mac 同学实测并在 Issue 反馈。
 
 - **首次打开放行命令**：因未购买 Apple Developer 开发者公证，将 `XMU-Assistant.app` 拖入「应用程序」后如提示“无法验证开发者 / 已损坏”，在「终端」执行下面一行命令即可放行：
   ```bash
@@ -122,7 +122,7 @@ MCP 按需启动，桌面应用无需为 AI 接入增加常驻轮询。大课件
 ### 从源码构建
 
 - **Windows** · 建立 Python 虚拟环境，安装 `requirements-ci.txt` 和 PyInstaller，执行 `python -m PyInstaller --noconfirm xmu-assistant.spec`。
-- **macOS（Apple Silicon Beta）** · 在 Apple Silicon Mac（或 GitHub Actions `macos-14`）安装 `xmu-rollcall-cli/requirements.txt`、`ai-integration/requirements.txt` 与 PyInstaller，执行 `bash scripts/build_macos_arm64.sh`，将同时产出 `.dmg` 与 macOS MCP `.zip`。
+- **macOS（Apple Silicon Beta）** · 在 Apple Silicon Mac（或 GitHub Actions `macos-latest`）安装 `xmu-rollcall-cli/requirements.txt`、`ai-integration/requirements.txt` 与 PyInstaller，执行 `bash scripts/build_macos_arm64.sh`，将同时产出 `.dmg` 与 macOS MCP `.zip`。
 - **Android** · 使用 JDK 17 与 Android SDK 35，在 `android` 目录执行 `gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`，或用 `bash gradlew` 执行相同任务。自行签名的 APK 只能覆盖同签名应用。
 - **MCP** · 安装 `ai-integration/requirements.txt`，把 `xmu-rollcall-cli` 加入 Python 搜索路径后运行 `python -m xmu_rollcall.mcp_bridge`。独立运行包可用 `python -m PyInstaller --noconfirm scripts/xmu-mcp.spec` 构建。
 

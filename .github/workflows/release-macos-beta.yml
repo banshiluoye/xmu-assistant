@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   build-macos-arm64-beta:
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 30
     env:
       QT_QPA_PLATFORM: offscreen
@@ -66,7 +66,7 @@ jobs:
           cat <<'EOF' > dist/macos-beta/RELEASE_NOTES.md
           ## 厦大助手 macOS（Apple Silicon / arm64）Beta 测试版
 
-          > **长期 Beta 说明**：由于维护者没有 MacBook 真机，macOS 版本完全由 GitHub Actions 云端 `macos-14` 构建并通过自动化测试，**可能很长一段时间都会保持 Beta 状态**。欢迎使用 Apple Silicon（M1～M4）Mac 的同学下载实测并反馈问题。
+          > **长期 Beta 说明**：由于维护者没有 MacBook 真机，macOS 版本完全由 GitHub Actions 云端 Apple Silicon 构建机构建并通过自动化测试，**可能很长一段时间都会保持 Beta 状态**。欢迎使用 Apple Silicon（M1～M4）Mac 的同学下载实测并反馈问题。
 
           ### 包含文件
           - `XMU-Assistant-*-macOS-arm64-beta.dmg`：桌面客户端（`.app` 拖入「应用程序」）
